@@ -53,7 +53,7 @@ const __dirname = path.dirname(__filename);
 // Đăng nhập
 router.post('/login', (req, res) => {
   try {
-    console.log('Login attempt:', req.body);
+    console.log('Login attempt:', req.body?.username);
 
     const { username, password } = req.body;
 
@@ -169,7 +169,6 @@ router.post('/change-password', (req, res) => {
     return res.status(401).json({ success: false, message: 'Chưa đăng nhập' });
   }
 
-  console.log('Request body:', JSON.stringify(req.body));
   const { oldPassword, newPassword } = req.body;
 
   if (!oldPassword || !newPassword) {
@@ -205,11 +204,11 @@ router.get('/check-auth', (req, res) => {
 // API đăng nhập đơn giản (không dùng file users.json)
 router.post('/simple-login', (req, res) => {
   try {
-    console.log('Simple login attempt:', req.body);
+    console.log('Simple login attempt:', req.body?.username);
 
     // Đảm bảo có dữ liệu hợp lệ
     if (!req.body || typeof req.body !== 'object') {
-      console.error('Invalid request body:', req.body);
+      console.error('Invalid request body');
       const errorResponse = { success: false, message: 'Dữ liệu không hợp lệ' };
       console.log('Sending 400 response (invalid body):', JSON.stringify(errorResponse)); // Log before return
       res.setHeader('Content-Type', 'application/json');
@@ -383,7 +382,7 @@ router.get('/session-test', (req, res) => {
 
 // Thêm một API đăng nhập đơn giản mới để test - simplified
 router.post('/test-login', (req, res) => {
-  console.log('Test login received:', req.body);
+  console.log('Test login received:', req.body?.username);
 
   try {
     const { username, password } = req.body || {};
@@ -577,7 +576,7 @@ router.get('/debug-webhook-config', (req, res) => {
 });
 
 // Endpoint debug để kiểm tra file users.json
-router.get('/debug-users-file', (req, res) => {
+router.get('/debug-users-file', adminMiddleware, (req, res) => {
     try {
         const userFilePath = path.join(process.cwd(), 'data', 'cookies', 'users.json');
         const fileExists = fs.existsSync(userFilePath);
@@ -622,8 +621,8 @@ router.get('/debug-users-file', (req, res) => {
     }
 });
 
-// Endpoint để reset mật khẩu về mặc định (hỗ trợ cả GET và POST)
-router.all('/reset-admin-password', (req, res) => {
+// Endpoint để reset mật khẩu về mặc định, chỉ admin đang đăng nhập
+router.post('/reset-admin-password', adminMiddleware, (req, res) => {
     try {
         const userFilePath = path.join(process.cwd(), 'data', 'cookies', 'users.json');
         const fileExists = fs.existsSync(userFilePath);
