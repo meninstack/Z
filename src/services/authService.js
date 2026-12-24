@@ -310,9 +310,6 @@ export const publicRoutes = [
   '/api/session-test', // API kiểm tra session
   '/api/test-json', // API test JSON
   '/api/account-webhook/', // API webhook có tham số
-  '/api/debug-users-file', // API debug file users.json
-  '/api/reset-admin-password', // API reset mật khẩu admin
-  '/reset-password', // Trang reset mật khẩu admin
   '/favicon.ico', // Favicon
   '/ws', // WebSocket
 
