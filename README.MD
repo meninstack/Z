@@ -141,6 +141,8 @@ X-API-Key: your_api_key
 ### Các API chính
 
 - `GET /api/accounts`: Lấy danh sách tài khoản
+- `POST /api/qr-logins` với `{ "phone": "0912345678" }`: Tạo mã QR chỉ nhận đúng số này, trả `id`, `qrCodeImage`, `expiresAt`
+- `GET /api/qr-logins/:id`: Kết quả của mã đó: `waiting`, `scanned`, `success`, `wrong_account`, `declined`, `expired`, `failed`
 - `GET /api/webhook-configs`: Lấy tất cả cấu hình webhook
 - `GET /api/webhook-config/:ownId`: Lấy cấu hình webhook cho một tài khoản
 - `POST /api/webhook-config/:ownId`: Cập nhật cấu hình webhook cho một tài khoản

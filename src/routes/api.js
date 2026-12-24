@@ -35,6 +35,7 @@ import {
     sendImageToGroupByAccount,
     sendImagesToGroupByAccount
 } from '../api/zalo/zalo.js';
+import { createQrLogin, getQrLogin } from '../api/zalo/qrLogin.js';
 import { validateUser, adminMiddleware, addUser, getAllUsers, changePassword } from '../services/authService.js';
 import {
     getWebhookUrl,
@@ -299,6 +300,10 @@ router.get('/accounts', getLoggedAccounts);
 
 // API để lấy thông tin chi tiết một tài khoản
 router.get('/accounts/:ownId', getAccountDetails);
+
+// API đăng nhập QR theo phiên: tạo mã cho một số, rồi hỏi kết quả của đúng mã đó
+router.post('/qr-logins', createQrLogin);
+router.get('/qr-logins/:id', getQrLogin);
 
 // ===== N8N-FRIENDLY WRAPPER APIs =====
 // API tìm user với account selection (thay vì ownId)
