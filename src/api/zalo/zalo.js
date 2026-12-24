@@ -8,8 +8,6 @@ import fs from 'fs';
 import sharp from 'sharp';
 import { saveImage, removeImage } from '../../utils/helpers.js';
 import { saveCredentials } from '../../utils/credentialStore.js';
-import { replaceAccount } from '../../utils/accountConnection.js';
-import { createQrLoginService, InvalidPhoneError } from '../../services/qrLoginService.js';
 
 /**
  * zca-js 2.x yêu cầu ứng dụng cung cấp metadata cho upload ảnh/GIF từ file.
@@ -844,182 +842,185 @@ export async function sendImagesToGroup(req, res) {
     }
 }
 
-// Chọn proxy (người dùng nhập hoặc tự động) rồi khởi tạo Zalo SDK.
-function createZaloClient(customProxy) {
-    let agent;
-    let proxyUsed = null;
-    let useCustomProxy = false;
-    let proxies = [];
-    try {
-        const proxiesJson = fs.readFileSync('./data/proxies.json', 'utf8');
-        proxies = JSON.parse(proxiesJson);
-        console.log(`Đã đọc ${proxies.length} proxy từ file proxies.json`);
-    } catch (error) {
-        console.error("Không thể đọc hoặc phân tích cú pháp proxies.json:", error);
-        console.log('Đang tạo file proxies.json trống...');
-        if (!fs.existsSync('./data')) {
-            fs.mkdirSync('./data', { recursive: true });
-        }
-        fs.writeFileSync('./data/proxies.json', '[]', 'utf8');
-        proxies = [];
-    }
-
-    // Kiểm tra nếu người dùng nhập proxy
-    if (customProxy && customProxy.trim() !== "") {
-        try {
-            // Sử dụng constructor URL để kiểm tra tính hợp lệ
-            new URL(customProxy);
-            useCustomProxy = true;
-            console.log('Proxy nhập vào hợp lệ:', customProxy);
-
-            // Kiểm tra xem proxy đã tồn tại trong mảng proxies chưa
-            if (!proxies.includes(customProxy)) {
-                proxies.push(customProxy);
-                // Lưu mảng proxies đã cập nhật vào proxies.json
-                fs.writeFileSync('./data/proxies.json', JSON.stringify(proxies, null, 4), 'utf8');
-                console.log(`Đã thêm proxy mới vào proxies.json: ${customProxy}`);
-            } else {
-                console.log(`Proxy đã tồn tại trong proxies.json: ${customProxy}`);
-            }
-
-        } catch (err) {
-            console.log(`Proxy nhập vào không hợp lệ: ${customProxy}. Sẽ sử dụng proxy mặc định.`);
-        }
-    }
-
-    if (useCustomProxy) {
-        console.log('Sử dụng proxy tùy chỉnh:', customProxy);
-        agent = new HttpsProxyAgent(customProxy);
-    } else {
-        // Chọn proxy tự động từ danh sách nếu không có proxy do người dùng nhập hợp lệ
-        if (proxies.length > 0) {
-            const proxyIndex = getAvailableProxyIndex();
-            if (proxyIndex === -1) {
-                console.log('Tất cả proxy đều đã đủ tài khoản. Không thể đăng nhập thêm!');
-            } else {
-                proxyUsed = getPROXIES()[proxyIndex];
-                console.log('Sử dụng proxy tự động:', proxyUsed.url);
-                agent = new HttpsProxyAgent(proxyUsed.url);
-            }
-        } else {
-            console.log('Không có proxy nào có sẵn, sẽ đăng nhập không qua proxy');
-            agent = null; // Không sử dụng proxy
-        }
-    }
-    let zalo;
-    if (useCustomProxy || agent) {
-        console.log('Khởi tạo Zalo SDK với proxy agent');
-        zalo = new Zalo({
-            agent: agent,
-            // @ts-ignore
-            polyfill: nodefetch,
-            imageMetadataGetter,
-        });
-    } else {
-        console.log('Khởi tạo Zalo SDK không có proxy');
-        zalo = new Zalo({
-            imageMetadataGetter,
-        });
-    }
-    return { zalo, proxyUsed, proxyUrl: useCustomProxy ? customProxy : proxyUsed?.url };
-}
-
-async function fetchProfile(api) {
-    const accountInfo = await api.fetchAccountInfo();
-    if (!accountInfo?.profile) {
-        throw new Error("Không tìm thấy thông tin profile");
-    }
-    return accountInfo.profile;
-}
-
-// Nhận tài khoản đã đăng nhập vào Z: thay kết nối cũ, lắng nghe sự kiện, lưu credential.
-async function activateAccount(api, profile, { proxyUsed, proxyUrl }, onConnected = () => {}) {
-    const ownId = api.getOwnId();
-    replaceAccount(zaloAccounts, { api, ownId, proxy: proxyUrl, phoneNumber: profile.phoneNumber });
-
-    if (proxyUsed) {
-        // Đăng nhập lại cùng tài khoản không chiếm thêm chỗ của proxy.
-        for (const proxy of getPROXIES()) {
-            proxy.accounts = proxy.accounts.filter(acc => acc.getOwnId() !== ownId);
-            proxy.usedCount = proxy.accounts.length;
-        }
-        proxyUsed.accounts.push(api);
-        proxyUsed.usedCount = proxyUsed.accounts.length;
-    }
-
-    setupEventListeners(api, onConnected);
-    api.listener.start();
-
-    // Luôn ghi đè credential mới (issue #7). Lỗi ghi không làm hỏng phiên đang hoạt động.
-    try {
-        const { imei, cookie, userAgent } = await api.getContext();
-        await saveCredentials(profile.userId, { imei, cookie, userAgent });
-    } catch (saveError) {
-        console.error(`Không thể lưu credential cho tài khoản ${ownId}, phiên vẫn tiếp tục:`, saveError.message);
-    }
-    console.log(`Đã đăng nhập vào tài khoản ${ownId}`);
-}
-
-// Có cred: đăng nhập bằng cookie, trả về khi đã kết nối. Không có (hoặc cookie hỏng): trả ảnh QR.
 export async function loginZaloAccount(customProxy, cred) {
+    let loginResolve;
     return new Promise(async (resolve, reject) => {
+        console.log('Bắt đầu quá trình đăng nhập Zalo...');
+        console.log('Custom proxy:', customProxy || 'không có');
+        console.log('Đang nhập với cookie:', cred ? 'có' : 'không');
+
+        loginResolve = resolve;
+        let agent;
+        let proxyUsed = null;
+        let useCustomProxy = false;
+        let proxies = [];
         try {
-            const client = createZaloClient(customProxy);
-            const loginByQr = () => client.zalo.loginQR(null, (qrData) => {
-                if (qrData?.data?.image) {
-                    resolve(`data:image/png;base64,${qrData.data.image}`);
+            const proxiesJson = fs.readFileSync('./data/proxies.json', 'utf8');
+            proxies = JSON.parse(proxiesJson);
+            console.log(`Đã đọc ${proxies.length} proxy từ file proxies.json`);
+        } catch (error) {
+            console.error("Không thể đọc hoặc phân tích cú pháp proxies.json:", error);
+            console.log('Đang tạo file proxies.json trống...');
+            if (!fs.existsSync('./data')) {
+                fs.mkdirSync('./data', { recursive: true });
+            }
+            fs.writeFileSync('./data/proxies.json', '[]', 'utf8');
+            proxies = [];
+        }
+
+        // Kiểm tra nếu người dùng nhập proxy
+        if (customProxy && customProxy.trim() !== "") {
+            try {
+                // Sử dụng constructor URL để kiểm tra tính hợp lệ
+                new URL(customProxy);
+                useCustomProxy = true;
+                console.log('Proxy nhập vào hợp lệ:', customProxy);
+
+                // Kiểm tra xem proxy đã tồn tại trong mảng proxies chưa
+                if (!proxies.includes(customProxy)) {
+                    proxies.push(customProxy);
+                    // Lưu mảng proxies đã cập nhật vào proxies.json
+                    fs.writeFileSync('./data/proxies.json', JSON.stringify(proxies, null, 4), 'utf8');
+                    console.log(`Đã thêm proxy mới vào proxies.json: ${customProxy}`);
                 } else {
-                    reject(new Error("Không thể lấy mã QR"));
+                    console.log(`Proxy đã tồn tại trong proxies.json: ${customProxy}`);
                 }
+
+            } catch (err) {
+                console.log(`Proxy nhập vào không hợp lệ: ${customProxy}. Sẽ sử dụng proxy mặc định.`);
+            }
+        }
+
+        if (useCustomProxy) {
+            console.log('Sử dụng proxy tùy chỉnh:', customProxy);
+            agent = new HttpsProxyAgent(customProxy);
+        } else {
+            // Chọn proxy tự động từ danh sách nếu không có proxy do người dùng nhập hợp lệ
+            if (proxies.length > 0) {
+                const proxyIndex = getAvailableProxyIndex();
+                if (proxyIndex === -1) {
+                    console.log('Tất cả proxy đều đã đủ tài khoản. Không thể đăng nhập thêm!');
+                } else {
+                    proxyUsed = getPROXIES()[proxyIndex];
+                    console.log('Sử dụng proxy tự động:', proxyUsed.url);
+                    agent = new HttpsProxyAgent(proxyUsed.url);
+                }
+            } else {
+                console.log('Không có proxy nào có sẵn, sẽ đăng nhập không qua proxy');
+                agent = null; // Không sử dụng proxy
+            }
+        }
+        let zalo;
+        if (useCustomProxy || agent) {
+            console.log('Khởi tạo Zalo SDK với proxy agent');
+            zalo = new Zalo({
+                agent: agent,
+                // @ts-ignore
+                polyfill: nodefetch,
+                imageMetadataGetter,
+            });
+        } else {
+            console.log('Khởi tạo Zalo SDK không có proxy');
+            zalo = new Zalo({
+                imageMetadataGetter,
+            });
+        }
+
+        let api;
+        try {
+            if (cred) {
+                console.log('Đang thử đăng nhập bằng cookie...');
+                try {
+                    api = await zalo.login(cred);
+                    console.log('Đăng nhập bằng cookie thành công');
+                } catch (error) {
+                    console.error("Lỗi khi đăng nhập bằng cookie:", error);
+                    console.log('Chuyển sang đăng nhập bằng mã QR...');
+                    // If cookie login fails, attempt QR code login
+                    api = await zalo.loginQR(null, (qrData) => {
+                        console.log('Đã nhận dữ liệu QR:', qrData ? 'có dữ liệu' : 'không có dữ liệu');
+                        if (qrData?.data?.image) {
+                            const qrCodeImage = `data:image/png;base64,${qrData.data.image}`;
+                            console.log('Đã tạo mã QR, độ dài:', qrCodeImage.length);
+                            resolve(qrCodeImage);
+                        } else {
+                            console.error('Không thể lấy mã QR từ Zalo SDK');
+                            reject(new Error("Không thể lấy mã QR"));
+                        }
+                    });
+                }
+            } else {
+                console.log('Đang tạo mã QR để đăng nhập...');
+                api = await zalo.loginQR(null, (qrData) => {
+                    console.log('Đã nhận dữ liệu QR:', qrData ? 'có dữ liệu' : 'không có dữ liệu');
+                    if (qrData?.data?.image) {
+                        const qrCodeImage = `data:image/png;base64,${qrData.data.image}`;
+                        console.log('Đã tạo mã QR, độ dài:', qrCodeImage.length);
+                        resolve(qrCodeImage);
+                    } else {
+                        console.error('Không thể lấy mã QR từ Zalo SDK');
+                        reject(new Error("Không thể lấy mã QR"));
+                    }
+                });
+            }
+
+            api.listener.onConnected(() => {
+                console.log("Zalo SDK đã kết nối");
+                resolve(true);
             });
 
-            let api;
-            if (cred) {
-                try {
-                    api = await client.zalo.login(cred);
-                } catch (error) {
-                    console.error("Lỗi khi đăng nhập bằng cookie, chuyển sang mã QR:", error);
-                    api = await loginByQr();
-                }
-            } else {
-                api = await loginByQr();
+            console.log('Thiết lập event listeners');
+            setupEventListeners(api, loginResolve);
+            api.listener.start();
+
+            // Nếu sử dụng proxy mặc định từ danh sách thì cập nhật usedCount
+            if (!useCustomProxy && proxyUsed) {
+                proxyUsed.usedCount++;
+                proxyUsed.accounts.push(api);
+                console.log(`Đã cập nhật proxy ${proxyUsed.url} với usedCount = ${proxyUsed.usedCount}`);
             }
 
-            await activateAccount(api, await fetchProfile(api), client, resolve);
+            console.log('Đang lấy thông tin tài khoản...');
+            const accountInfo = await api.fetchAccountInfo();
+            if (!accountInfo?.profile) {
+                console.error('Không tìm thấy thông tin profile trong phản hồi');
+                throw new Error("Không tìm thấy thông tin profile");
+            }
+            const { profile } = accountInfo;
+            const phoneNumber = profile.phoneNumber;
+            const ownId = profile.userId;
+            const displayName = profile.displayName;
+            console.log(`Thông tin tài khoản: ID=${ownId}, Tên=${displayName}, SĐT=${phoneNumber}`);
+
+            const existingAccountIndex = zaloAccounts.findIndex(acc => acc.ownId === api.getOwnId());
+            if (existingAccountIndex !== -1) {
+                // Thay thế tài khoản cũ bằng tài khoản mới
+                zaloAccounts[existingAccountIndex] = { api: api, ownId: api.getOwnId(), proxy: useCustomProxy ? customProxy : (proxyUsed && proxyUsed.url), phoneNumber: phoneNumber };
+                console.log('Đã cập nhật tài khoản hiện có trong danh sách zaloAccounts');
+            } else {
+                // Thêm tài khoản mới nếu không tìm thấy tài khoản cũ
+                zaloAccounts.push({ api: api, ownId: api.getOwnId(), proxy: useCustomProxy ? customProxy : (proxyUsed && proxyUsed.url), phoneNumber: phoneNumber });
+                console.log('Đã thêm tài khoản mới vào danh sách zaloAccounts');
+            }
+
+            console.log('Đang lưu cookie...');
+            const context = await api.getContext();
+            const { imei, cookie, userAgent } = context;
+            // Luôn ghi đè credential mới (kể cả khi file cũ đã tồn tại) bằng thao
+            // tác ghi nguyên tử có await. Đây là bản sửa cho issue #7: trước đây
+            // credential mới sau khi đăng nhập lại bằng QR bị bỏ qua vì file cũ
+            // vẫn còn, khiến lần khởi động sau lại nạp cookie hỏng và bắt quét QR.
+            // Lỗi ghi không làm hỏng phiên đăng nhập đang hoạt động.
+            try {
+                await saveCredentials(ownId, { imei, cookie, userAgent });
+            } catch (saveError) {
+                console.error(`Không thể lưu credential cho tài khoản ${ownId}, phiên vẫn tiếp tục:`, saveError.message);
+            }
+
+            console.log(`Đã đăng nhập vào tài khoản ${ownId} (${displayName}) với số điện thoại ${phoneNumber} qua proxy ${useCustomProxy ? customProxy : (proxyUsed?.url || 'không có proxy')}`);
         } catch (error) {
             console.error('Lỗi trong quá trình đăng nhập Zalo:', error);
             reject(error);
         }
     });
-}
-
-const qrLogins = createQrLoginService({
-    startLogin: async (onEvent) => {
-        const client = createZaloClient(null);
-        return { api: await client.zalo.loginQR(null, onEvent), client };
-    },
-    fetchProfile,
-    activate: activateAccount,
-});
-
-// POST /api/qr-logins { phone }: tạo mã QR chỉ nhận đúng số `phone`
-export async function createQrLogin(req, res) {
-    try {
-        res.json({ success: true, data: await qrLogins.create(req.body?.phone) });
-    } catch (error) {
-        if (error instanceof InvalidPhoneError) {
-            return res.status(400).json({ success: false, code: 'invalid_phone', error: error.message });
-        }
-        console.error('Lỗi khi tạo phiên QR:', error.message);
-        res.status(502).json({ success: false, code: 'qr_unavailable', error: 'Không tạo được mã QR' });
-    }
-}
-
-// GET /api/qr-logins/:id: kết quả của đúng mã đó
-export function getQrLogin(req, res) {
-    const data = qrLogins.get(req.params.id);
-    if (!data) {
-        return res.status(404).json({ success: false, code: 'qr_login_not_found', error: 'Không tìm thấy phiên QR' });
-    }
-    res.json({ success: true, data });
 }

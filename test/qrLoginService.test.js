@@ -19,12 +19,12 @@ function setup({ activate, createTimeoutMs } = {}) {
             const actions = { abort: () => { login.aborted = true; reject(new Error('aborted')); } };
             login.emit = (type, data = null) => onEvent({ type, data, actions });
             login.qr = () => login.emit(E.QRCodeGenerated, { image: 'QUJD' });
-            login.finish = (phoneNumber) => resolve({ api: { phoneNumber }, client: 'client' });
+            login.finish = (phoneNumber) => resolve({ phoneNumber });
             login.fail = () => reject(new Error('mang loi'));
             t.logins.push(login);
         }),
         fetchProfile: async (api) => ({ phoneNumber: api.phoneNumber }),
-        activate: activate ?? (async (api, profile, client) => { t.activated.push([profile.phoneNumber, client]); }),
+        activate: activate ?? (async (api) => { t.activated.push(api.phoneNumber); }),
     });
     t.create = async (phone = '0912345678') => {
         const pending = t.service.create(phone);
@@ -59,7 +59,7 @@ test('dung so: waiting -> scanned -> success, tai khoan duoc nhan', async () => 
     login.finish('84912345678');
     await tick();
     assert.equal(t.status(id), 'success');
-    assert.deepEqual(t.activated, [['84912345678', 'client']]);
+    assert.deepEqual(t.activated, ['84912345678']);
 });
 
 test('sai so: wrong_account va khong nhan tai khoan', async () => {

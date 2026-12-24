@@ -19,8 +19,6 @@ import {
     // New APIs for account management
     getLoggedAccounts,
     getAccountDetails,
-    createQrLogin,
-    getQrLogin,
     // N8N-friendly wrapper APIs
     findUserByAccount,
     getUserInfoByAccount,
@@ -37,6 +35,7 @@ import {
     sendImageToGroupByAccount,
     sendImagesToGroupByAccount
 } from '../api/zalo/zalo.js';
+import { createQrLogin, getQrLogin } from '../api/zalo/qrLogin.js';
 import { validateUser, adminMiddleware, addUser, getAllUsers, changePassword } from '../services/authService.js';
 import {
     getWebhookUrl,

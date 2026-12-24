@@ -19,9 +19,9 @@ export function normalizePhone(phone) {
 }
 
 /**
- * startLogin(onEvent) -> { api, client }: đăng nhập QR bằng zca-js
+ * startLogin(onEvent) -> api: đăng nhập QR bằng zca-js
  * fetchProfile(api) -> profile
- * activate(api, profile, client): nhận tài khoản vào Z, chỉ gọi khi đúng số
+ * activate(api): nhận tài khoản vào Z, chỉ gọi khi đúng số
  */
 export function createQrLoginService({
     startLogin, fetchProfile, activate, now = Date.now, createTimeoutMs = CREATE_TIMEOUT_MS,
@@ -40,7 +40,7 @@ export function createQrLoginService({
     });
 
     async function run(session, onEvent) {
-        const { api, client } = await startLogin(onEvent);
+        const api = await startLogin(onEvent);
         if (FINAL.has(session.status)) return;
         const profile = await fetchProfile(api);
         const phone = normalizePhone(profile.phoneNumber);
@@ -48,7 +48,7 @@ export function createQrLoginService({
         else if (phone !== session.phone) settle(session, 'wrong_account');
         if (FINAL.has(session.status)) return;
         session.activating = true; // từ đây không được báo hết hạn nữa
-        await activate(api, profile, client);
+        await activate(api);
         settle(session, 'success');
     }
 

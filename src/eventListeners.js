@@ -3,7 +3,6 @@ import { getWebhookUrl, triggerN8nWebhook } from './utils/helpers.js';
 import fs from 'fs';
 import { loginZaloAccount, zaloAccounts } from './api/zalo/zalo.js';
 import { broadcastMessage } from './server.js';
-import { isConnected } from './utils/accountConnection.js';
 import {
     RELOGIN_COOLDOWN,
     MAX_RETRY_ATTEMPTS,
@@ -35,7 +34,7 @@ export function setupEventListeners(api, loginResolve) {
     // Thiết lập health check
     const healthCheckTimer = setInterval(() => {
         try {
-            if (!isConnected(api)) {
+            if (!api.listener || !api.listener.isStarted) {
                 console.warn(`[Health Check] Connection không hoạt động cho tài khoản ${ownId}, đang thử reconnect...`);
                 handleRelogin(api);
             } else {
@@ -131,8 +130,7 @@ export function setupEventListeners(api, loginResolve) {
         handleRelogin(api);
     });
 
-    // Phải dùng on('error'): EventEmitter ném lỗi làm sập tiến trình khi không ai nghe 'error'.
-    api.listener.on('error', (error) => {
+    api.listener.onError((error) => {
         console.error(`Error on account ${ownId}:`, error);
     });
 }
@@ -140,9 +138,6 @@ export function setupEventListeners(api, loginResolve) {
 // Hàm xử lý đăng nhập lại
 async function handleRelogin(api) {
     const ownId = api.getOwnId();
-
-    // Kết nối đã bị thay bằng lần đăng nhập mới thì không đăng nhập lại
-    if (zaloAccounts.find(acc => acc.ownId === ownId)?.api !== api) return;
 
     // Kiểm tra relogin lock để tránh race condition
     if (reloginLocks.get(ownId)) {
@@ -169,9 +164,6 @@ async function handleRelogin(api) {
 
         if (attemptInfo.lastTime && now - attemptInfo.lastTime < RELOGIN_COOLDOWN) {
             console.log(`[Relogin] Bỏ qua việc đăng nhập lại tài khoản ${ownId}, đã thử cách đây ${Math.floor((now - attemptInfo.lastTime) / 1000)} giây`);
-            // Mất kết nối trong lúc chờ: hẹn thử lại, vì health check đã dừng khi kết nối đóng
-            clearTimeout(api._retryTimeout);
-            api._retryTimeout = setTimeout(() => handleRelogin(api), attemptInfo.lastTime + RELOGIN_COOLDOWN - now);
             return;
         }
 
@@ -184,7 +176,6 @@ async function handleRelogin(api) {
                     reloginAttempts.set(ownId, info);
                     console.log(`[Relogin] Đã reset retry counter cho tài khoản ${ownId}`);
                 }
-                handleRelogin(api);
             }, RETRY_RESET_TIME);
             return;
         }
