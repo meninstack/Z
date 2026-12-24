@@ -12,6 +12,7 @@ import dotenv from 'dotenv';
 import env, { logConfig } from './config/env.js';
 import { SESSION_MAX_AGE } from './config/constants.js';
 import { zaloAccounts } from './api/zalo/zalo.js';
+import { isConnected } from './utils/accountConnection.js';
 import { initLoginFromCookies } from './utils/initLoginFromCookies.js';
 
 // Dành cho ES Module: xác định __dirname
@@ -106,7 +107,7 @@ app.get('/health', (req, res) => {
     uptime: process.uptime(),
     accounts: {
       total: zaloAccounts.length,
-      online: zaloAccounts.filter(a => a.listener && a.listener.isStarted).length
+      online: zaloAccounts.filter(a => isConnected(a.api)).length
     }
   });
 });

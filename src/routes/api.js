@@ -19,6 +19,8 @@ import {
     // New APIs for account management
     getLoggedAccounts,
     getAccountDetails,
+    createQrLogin,
+    getQrLogin,
     // N8N-friendly wrapper APIs
     findUserByAccount,
     getUserInfoByAccount,
@@ -300,6 +302,10 @@ router.get('/accounts', getLoggedAccounts);
 
 // API để lấy thông tin chi tiết một tài khoản
 router.get('/accounts/:ownId', getAccountDetails);
+
+// API đăng nhập QR theo phiên: tạo mã cho một số, rồi hỏi kết quả của đúng mã đó
+router.post('/qr-logins', createQrLogin);
+router.get('/qr-logins/:id', getQrLogin);
 
 // ===== N8N-FRIENDLY WRAPPER APIs =====
 // API tìm user với account selection (thay vì ownId)
