@@ -106,7 +106,7 @@ app.get('/health', (req, res) => {
     uptime: process.uptime(),
     accounts: {
       total: zaloAccounts.length,
-      online: zaloAccounts.filter(a => a.listener && a.listener.isStarted).length
+      online: zaloAccounts.filter(a => a.api._connected).length
     }
   });
 });
