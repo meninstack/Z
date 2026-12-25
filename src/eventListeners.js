@@ -31,10 +31,13 @@ export function setupEventListeners(api, loginResolve) {
         console.log(`[Cleanup] Đã remove all old listeners cho ${ownId}`);
     }
 
+    // zca-js không cho biết listener còn kết nối hay không, nên tự ghi lại qua callback
+    api._connected = false;
+
     // Thiết lập health check
     const healthCheckTimer = setInterval(() => {
         try {
-            if (!api.listener || !api.listener.isStarted) {
+            if (!api._connected) {
                 console.warn(`[Health Check] Connection không hoạt động cho tài khoản ${ownId}, đang thử reconnect...`);
                 handleRelogin(api);
             } else {
@@ -91,6 +94,7 @@ export function setupEventListeners(api, loginResolve) {
     });
 
     api.listener.onConnected(() => {
+        api._connected = true;
         console.log(`Connected account ${ownId}`);
         loginResolve('login_success');
 
@@ -113,6 +117,7 @@ export function setupEventListeners(api, loginResolve) {
     });
 
     api.listener.onClosed(() => {
+        api._connected = false;
         console.log(`[Connection] Closed - API listener đã ngắt kết nối cho tài khoản ${ownId}`);
 
         // Dọn dẹp health check timer nếu có
